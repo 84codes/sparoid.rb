@@ -2,7 +2,7 @@
 
 require "test_helper"
 
-class IPRefreshIntervalTest < Minitest::Test
+class IPRefreshIntervalTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   def setup
     Sparoid.ip_services = ["https://a.example"]
     answer("203.0.113.1")
@@ -33,6 +33,15 @@ class IPRefreshIntervalTest < Minitest::Test
     with_cache_file do
       Sparoid.ip_refresh_interval = 0
       assert_equal ["203.0.113.1"], cached(Sparoid)
+      answer("203.0.113.2")
+      assert_equal ["203.0.113.2"], cached(Sparoid)
+    end
+  end
+
+  def test_file_cache_from_the_future_is_not_used
+    with_cache_file do |path|
+      assert_equal ["203.0.113.1"], cached(Sparoid)
+      age(path, -100)
       answer("203.0.113.2")
       assert_equal ["203.0.113.2"], cached(Sparoid)
     end
@@ -76,6 +85,16 @@ class IPRefreshIntervalTest < Minitest::Test
     WebMock.reset_executed_requests!
     assert_equal ["203.0.113.1"], cached(instance)
     assert_not_requested failing
+  end
+
+  def test_instance_keeps_the_address_of_the_family_that_failed
+    instance = instance_with_clock(ip_refresh_interval: 30)
+    lookups = [[Resolv::IPv6.create("2001:db8::1"), Resolv::IPv4.create("203.0.113.1")],
+               [Resolv::IPv6.create("2001:db8::2")]]
+    instance.define_singleton_method(:public_ips) { lookups.shift }
+    cached(instance)
+    @now += 30
+    assert_equal ["2001:db8::2", "203.0.113.1"], cached(instance).map(&:downcase)
   end
 
   def test_invalid_intervals_are_rejected
