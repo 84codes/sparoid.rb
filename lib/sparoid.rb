@@ -195,7 +195,7 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     return false if File.empty?(SPAROID_CACHE_PATH)
 
     mtime = File.mtime(SPAROID_CACHE_PATH)
-    (Time.now - mtime) < (Sparoid.ip_refresh_interval || DEFAULT_IP_REFRESH_INTERVAL)
+    (0...(Sparoid.ip_refresh_interval || DEFAULT_IP_REFRESH_INTERVAL)).cover?(Time.now - mtime)
   rescue Errno::ENOENT
     false
   end
@@ -348,13 +348,13 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
       interval.nil? || monotonic_time - @refreshed_at < interval
     end
 
-    # Keeps the previous IPs if the lookup fails, they are most likely still
-    # correct, and doesn't try again until the next refresh
+    # Keeps the previous IPv4 or IPv6 address if the lookup of it fails, it's most
+    # likely still correct, and doesn't try again until the next refresh
     def refresh_public_ips
       ips = public_ips
       warn "Sparoid: Failed to retrieve public IPs" if ips.empty?
       @refreshed_at = monotonic_time
-      @public_ips = ips if ips.any?
+      @public_ips = (@public_ips + ips).to_h { |ip| [ip.class, ip] }.values
     end
 
     def monotonic_time

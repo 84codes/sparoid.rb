@@ -73,7 +73,7 @@ Sparoid.ip_refresh_interval = 300
 Sparoid::Instance.new(ip_refresh_interval: 300) # for this instance only
 ```
 
-If a refresh fails, `Sparoid::Instance` keeps the previous IP until the next refresh. A cached IP is reused even if the services are changed.
+If a refresh fails, `Sparoid::Instance` keeps the previous IPv4 or IPv6 address until the next refresh. A cached IP is reused even if the services are changed.
 
 ## Development
 
