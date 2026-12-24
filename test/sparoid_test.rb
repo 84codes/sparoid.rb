@@ -8,9 +8,8 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   end
 
   def test_it_resolves_public_ip
-    stub_icanhazip(ipv4_body: "203.0.113.7\n", ipv6_body: "2001:db8::1\n")
-    addresses = Sparoid.send(:public_ips)
-    assert(addresses.any? { |ip| ip.is_a?(Resolv::IPv4) || ip.is_a?(Resolv::IPv6) })
+    stub_icanhazip(ipv4_body: "203.0.113.7\n")
+    assert_equal ["203.0.113.7"], Sparoid.send(:public_ips).map(&:to_s)
   end
 
   def test_it_encrypts_messages
@@ -229,9 +228,10 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     assert_match(/^hmac-key = [0-9a-f]{64}$/, output.lines[1].chomp)
   end
 
-  def stub_icanhazip(ipv4_body:, ipv6_body: "")
-    stub_request(:get, "http://ipv6.icanhazip.com/").to_return(status: 200, body: ipv6_body)
-    stub_request(:get, "http://ipv4.icanhazip.com/").to_return(status: 200, body: ipv4_body)
+  def stub_icanhazip(ipv4_body:)
+    stub_request(:get, "https://icanhazip.com/").to_return(status: 200, body: ipv4_body)
+    stub_request(:get, "https://checkip.amazonaws.com/").to_return(status: 503)
+    stub_request(:get, "https://api64.ipify.org/").to_return(status: 503)
   end
 
   def test_failed_lookup_is_not_cached
@@ -266,7 +266,7 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   def test_instance_retries_and_recovers_instead_of_pinning_empty
     instance = Sparoid::Instance.new
 
-    stub_icanhazip(ipv4_body: "", ipv6_body: "")
+    stub_icanhazip(ipv4_body: "")
     _out, err = capture_io { assert_empty instance.cached_public_ips }
     assert_match(/Failed to retrieve public IPs/, err)
     assert_empty instance.instance_variable_get(:@public_ips), "empty result must not be memoized"

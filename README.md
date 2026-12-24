@@ -30,6 +30,35 @@ Host *.example.com
   ProxyUseFdpass yes
 ```
 
+### Public IP lookup
+
+The packet contains the public IP to open the firewall for. It's looked up with external services, tried in order until one answers. The default is `https://icanhazip.com`, `https://checkip.amazonaws.com` and `https://api64.ipify.org`.
+
+Services are given as URIs, comma separated:
+
+| URI | Lookup |
+| --- | --- |
+| `https://icanhazip.com` | HTTP(S), the response body is the IP |
+| `dns://resolver1.opendns.com/myip.opendns.com` | A/AAAA record of `myip.opendns.com` at `resolver1.opendns.com` |
+| `dns://ns1.google.com/o-o.myaddr.l.google.com?type=TXT` | TXT record |
+
+Each service is asked over IPv4 for the IPv4 address and over IPv6 for the IPv6 address.
+
+In order of precedence, the CLI uses:
+
+1. `--ip-services=dns://resolver1.opendns.com/myip.opendns.com,https://icanhazip.com`
+2. `ip-services = ...` in the config file (`~/.sparoid.ini`)
+3. The environment variable `SPAROID_IP_SERVICES`
+
+In the library, `SPAROID_IP_SERVICES` is used unless configured in code:
+
+```ruby
+Sparoid.ip_services = ["dns://resolver1.opendns.com/myip.opendns.com", "https://icanhazip.com"]
+Sparoid::Instance.new(ip_services: ["https://icanhazip.com"]) # for this instance only
+```
+
+The CLI and `Sparoid.auth` cache the IP for 60 seconds in `/tmp/.sparoid_public_ip` (`SPAROID_CACHE_PATH`), a changed service is not used until then.
+
 ## Development
 
 After checking out the repo, run `bin/setup` to install dependencies. Then, run `rake test` to run the tests. You can also run `bin/console` for an interactive prompt that will allow you to experiment.

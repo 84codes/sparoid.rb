@@ -1,11 +1,11 @@
 # frozen_string_literal: true
 
 require_relative "sparoid/version"
+require_relative "sparoid/ip_services"
 require "socket"
 require "io/nonblock"
 require "openssl"
 require "resolv"
-require "net/http"
 
 # Single Packet Authorisation client
 module Sparoid # rubocop:disable Metrics/ModuleLength
@@ -13,12 +13,19 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   SPAROID_CACHE_PATH = ENV.fetch("SPAROID_CACHE_PATH", "/tmp/.sparoid_public_ip")
 
-  URLS = [
-    "ipv6.icanhazip.com",
-    "ipv4.icanhazip.com"
-  ].freeze
-
   GOOGLE_DNS_V6 = ["2001:4860:4860::8888", 53].freeze
+
+  class << self
+    # Services to look up the public IP with, tried in order. See Sparoid::IPServices for the format.
+    # nil restores the default: SPAROID_IP_SERVICES if set, otherwise IPServices::DEFAULT
+    def ip_services=(uris)
+      @ip_services = uris && IPServices.parse(uris)
+    end
+
+    def ip_services
+      @ip_services || IPServices.parse(ENV["SPAROID_IP_SERVICES"] || IPServices::DEFAULT)
+    end
+  end
 
   # Send an authorization packet
   def auth(key, hmac_key, host, port, open_for_ip: nil)
@@ -201,18 +208,27 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     end
   end
 
-  def public_ips(port = 80)
-    URLS.map do |host|
-      http = Net::HTTP.new(host, port)
-      http.open_timeout = 3
-      http.read_timeout = 5
-      response = http.get("/")
-      raise(ResolvError, "#{host}:#{port} response: #{response.code}") unless response.is_a?(Net::HTTPSuccess)
+  def ip_services
+    Sparoid.ip_services
+  end
 
-      string_to_ip(response.body.chomp)
+  def public_ips
+    services = ip_services
+    [
+      Thread.new { public_ip(services, Socket::AF_INET6, Resolv::IPv6) },
+      Thread.new { public_ip(services, Socket::AF_INET, Resolv::IPv4) }
+    ].filter_map(&:value)
+  end
+
+  # Ask one service at a time, the next one only if the previous failed
+  def public_ip(services, family, ip_class)
+    services.each do |service|
+      ip = string_to_ip(service.lookup(family))
+      return ip if ip.is_a?(ip_class)
     rescue StandardError
-      nil
-    end.compact
+      next
+    end
+    nil
   end
 
   def string_to_ip(ip)
@@ -267,7 +283,8 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   class Instance
     include Sparoid
 
-    def initialize
+    def initialize(ip_services: nil)
+      @ip_services = ip_services && IPServices.parse(ip_services)
       @resolve_mutex = Mutex.new
       @public_ips = []
     end
@@ -292,6 +309,12 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     # Call it when a connection after a knock fails, in case the public IP changed.
     def reset_public_ips
       @resolve_mutex.synchronize { @public_ips = [] }
+    end
+
+    private
+
+    def ip_services
+      @ip_services || super
     end
   end
 end
