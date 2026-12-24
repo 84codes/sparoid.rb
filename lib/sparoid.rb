@@ -174,9 +174,7 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   def read_cache
     File.open(SPAROID_CACHE_PATH, "r") do |f|
       f.flock(File::LOCK_SH)
-      f.readlines(chomp: true).map do |line|
-        string_to_ip(line)
-      end
+      parse_cache(f)
     end
   rescue ArgumentError => e
     return write_cache if /cannot interpret as IPv4 address/.match?(e.message)
@@ -184,9 +182,15 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     raise e
   end
 
+  def parse_cache(file)
+    file.readlines(chomp: true).map { |line| string_to_ip(line) }
+  end
+
   def write_cache
-    File.open(SPAROID_CACHE_PATH, File::WRONLY | File::CREAT, 0o0644) do |f|
+    File.open(SPAROID_CACHE_PATH, File::RDWR | File::CREAT, 0o0644) do |f|
       f.flock(File::LOCK_EX)
+      return parse_cache(f) if up_to_date_cache? # refreshed by someone else while we waited for the lock
+
       ips = public_ips
       if ips.empty?
         warn "Sparoid: Failed to retrieve public IPs"

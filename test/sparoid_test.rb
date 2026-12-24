@@ -256,6 +256,19 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     end
   end
 
+  def test_lookup_by_another_process_is_waited_for
+    with_cache_file do |path|
+      File.open(path, "w") do |f|
+        f.flock(File::LOCK_EX)
+        waiting = Thread.new { Sparoid.send(:cached_public_ips) }
+        Thread.pass until waiting.stop?
+        f.puts "203.0.113.7"
+        f.close
+        assert_equal ["203.0.113.7"], waiting.value.map(&:to_s)
+      end
+    end
+  end
+
   def with_cache_file
     Dir.mktmpdir do |dir|
       path = File.join(dir, "public_ip")
