@@ -64,6 +64,16 @@ class IPServicesTest < Minitest::Test
     end
   end
 
+  def test_dns_over_ipv6
+    with_dns_server(Resolv::DNS::Resource::IN::AAAA.new("2001:db8::1"), "::1") do |port, queries|
+      ip = parse("dns://[::1]:#{port}/myip.example").first.lookup(Socket::AF_INET6)
+      assert_equal Resolv::IPv6.create("2001:db8::1"), Resolv::IPv6.create(ip)
+      assert_equal ["myip.example", Resolv::DNS::Resource::IN::AAAA], queries.pop
+    end
+  rescue Errno::EAFNOSUPPORT, Errno::EADDRNOTAVAIL
+    skip "No IPv6"
+  end
+
   def test_dns_txt_record
     with_dns_server(Resolv::DNS::Resource::IN::TXT.new("203.0.113.7")) do |port, queries|
       service = parse("dns://127.0.0.1:#{port}/%6Dyip.example?type=TXT").first

@@ -23,10 +23,10 @@ module LocalServers
   end
 
   # Responds to every query with the given record
-  def with_dns_server(record) # rubocop:disable Metrics/AbcSize
+  def with_dns_server(record, address = "127.0.0.1") # rubocop:disable Metrics/AbcSize
     queries = Queue.new
-    server = UDPSocket.new
-    server.bind("127.0.0.1", 0)
+    server = UDPSocket.new(Addrinfo.ip(address).afamily)
+    server.bind(address, 0)
     thread = Thread.new do
       loop do
         data, from = server.recvfrom(512)
