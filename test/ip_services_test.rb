@@ -31,6 +31,14 @@ class IPServicesTest < Minitest::Test
     assert_equal Resolv::IPv6.create("2001:db8::1"), Resolv::IPv6.create(ip)
   end
 
+  def test_non_global_ipv6_answer_is_skipped
+    stub_request(:get, "https://a.example/").to_return(body: "fd00::1")
+    stub_request(:get, "https://b.example/").to_return(body: "2001:db8::1")
+
+    ip = public_ip("https://a.example,https://b.example", Socket::AF_INET6, Resolv::IPv6)
+    assert_equal Resolv::IPv6.create("2001:db8::1"), Resolv::IPv6.create(ip)
+  end
+
   def test_http_connects_over_the_requested_family
     with_http_server do |port|
       service = parse("http://localhost:#{port}").first
@@ -58,7 +66,7 @@ class IPServicesTest < Minitest::Test
 
   def test_dns_txt_record
     with_dns_server(Resolv::DNS::Resource::IN::TXT.new("203.0.113.7")) do |port, queries|
-      service = parse("dns://127.0.0.1:#{port}/myip.example?type=TXT").first
+      service = parse("dns://127.0.0.1:#{port}/%6Dyip.example?type=TXT").first
       assert_equal "203.0.113.7", service.lookup(Socket::AF_INET)
       assert_equal ["myip.example", Resolv::DNS::Resource::IN::TXT], queries.pop
     end

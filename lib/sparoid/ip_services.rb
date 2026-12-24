@@ -73,7 +73,7 @@ module Sparoid
       def initialize(uri)
         @server = uri.hostname
         @port = uri.port || 53
-        @name = uri.path.delete_prefix("/")
+        @name = URI.decode_uri_component(uri.path.delete_prefix("/"))
         raise ArgumentError, "Name to look up missing in public IP service #{uri}" if @name.empty?
 
         @txt = txt?(uri)
