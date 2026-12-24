@@ -240,17 +240,20 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   def public_ips
     services = ip_services
-    [
+    threads = [
       Thread.new { public_ip(services, Socket::AF_INET6, Resolv::IPv6) },
       Thread.new { public_ip(services, Socket::AF_INET, Resolv::IPv4) }
-    ].filter_map(&:value)
+    ]
+    threads.filter_map(&:value)
+  ensure
+    threads&.each(&:kill) # if we are interrupted
   end
 
   # Ask one service at a time, the next one only if the previous failed
   def public_ip(services, family, ip_class)
     services.each do |service|
       ip = string_to_ip(service.lookup(family))
-      return ip if ip.is_a?(ip_class)
+      return ip if ip.is_a?(ip_class) && (ip.is_a?(Resolv::IPv4) || global_ipv6?(Addrinfo.ip(ip.to_s)))
     rescue StandardError
       next
     end
