@@ -15,6 +15,7 @@ class CLITest < Minitest::Test
 
   def teardown
     Sparoid.ip_services = nil
+    Sparoid.ip_refresh_interval = nil
     ENV.delete("SPAROID_IP_SERVICES")
   end
 
@@ -29,6 +30,16 @@ class CLITest < Minitest::Test
   def test_ip_services_from_flag
     ips = public_ips_after_send("--ip-services=https://flag.example", config: "ip-services = https://config.example\n")
     assert_equal ["203.0.113.2"], ips
+  end
+
+  def test_ip_refresh_interval_from_config_file
+    public_ips_after_send(config: "ip-refresh-interval = 300\n")
+    assert_in_delta 300, Sparoid.ip_refresh_interval
+  end
+
+  def test_ip_refresh_interval_from_flag
+    public_ips_after_send("--ip-refresh-interval=10", config: "ip-refresh-interval = 300\n")
+    assert_in_delta 10, Sparoid.ip_refresh_interval
   end
 
   private

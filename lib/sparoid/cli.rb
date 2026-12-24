@@ -12,18 +12,18 @@ module Sparoid
       port = 8484
       tcp_port = 22
       config_path = "~/.sparoid.ini"
-      ip_services = nil
+      ip_options = {}
 
       case subcommand
       when "keygen"
         Sparoid.keygen
       when "send"
         parse_send_options!(args, binding)
-        key, hmac_key = load_config(config_path, ip_services)
+        key, hmac_key = load_config(config_path, ip_options)
         Sparoid.auth(key, hmac_key, host, port)
       when "connect"
         parse_connect_options!(args, binding)
-        key, hmac_key = load_config(config_path, ip_services)
+        key, hmac_key = load_config(config_path, ip_options)
         ips = Sparoid.auth(key, hmac_key, host, port)
         Sparoid.fdpass(ips, tcp_port)
       when "--version"
@@ -40,14 +40,17 @@ module Sparoid
       exit 1
     end
 
-    def self.parse_send_options!(args, ctx, banner: "send")
+    def self.parse_send_options!(args, ctx, banner: "send") # rubocop:disable Metrics/AbcSize
       OptionParser.new do |p|
         p.banner = "Usage: sparoid #{banner} [options]"
         p.on("-h HOST", "--host=HOST", "Host to send to") { |v| ctx.local_variable_set(:host, v) }
         p.on("-p PORT", "--port=PORT", "UDP port (default: 8484)") { |v| ctx.local_variable_set(:port, v.to_i) }
         p.on("-c PATH", "--config=PATH", "Path to config file") { |v| ctx.local_variable_set(:config_path, v) }
         p.on("--ip-services=URIS", "Public IP lookup services, comma separated http://, https:// or dns:// URIs") do |v|
-          ctx.local_variable_set(:ip_services, v)
+          ctx.local_variable_get(:ip_options)["ip-services"] = v
+        end
+        p.on("--ip-refresh-interval=SECONDS", "Reuse a looked up public IP this long (default: 60)") do |v|
+          ctx.local_variable_get(:ip_options)["ip-refresh-interval"] = v
         end
         yield p if block_given?
       end.parse!(args)
@@ -59,10 +62,11 @@ module Sparoid
       end
     end
 
-    # Applies the IP services, returns the keys
-    def self.load_config(config_path, ip_services)
-      config = parse_ini(config_path)
-      Sparoid.ip_services = ip_services || config["ip-services"]
+    # Applies the public IP lookup options, returns the keys
+    def self.load_config(config_path, ip_options)
+      config = parse_ini(config_path).merge(ip_options)
+      Sparoid.ip_services = config["ip-services"]
+      Sparoid.ip_refresh_interval = config["ip-refresh-interval"]
       config.values_at("key", "hmac-key")
     end
 

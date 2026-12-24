@@ -6,6 +6,7 @@
 - Support DNS for the public IP lookup, e.g. `dns://resolver1.opendns.com/myip.opendns.com`
 - Try several services by default, over HTTPS: icanhazip.com, checkip.amazonaws.com, api64.ipify.org. The next one is only asked if the previous failed
 - Look up the public IPv4 and IPv6 addresses concurrently
+- Make it configurable how often the public IP is looked up again: `--ip-refresh-interval`, `ip-refresh-interval` in the config file, `SPAROID_IP_REFRESH_INTERVAL`, `Sparoid.ip_refresh_interval=` or `Sparoid::Instance.new(ip_refresh_interval:)`
 - Remove the `Sparoid::URLS` constant
 
 ## [2.3.0] - 2026-10-13
