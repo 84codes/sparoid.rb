@@ -234,6 +234,35 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     stub_request(:get, "http://ipv4.icanhazip.com/").to_return(status: 200, body: ipv4_body)
   end
 
+  def test_failed_lookup_is_not_cached
+    with_cache_file do |path|
+      stub_icanhazip(ipv4_body: "")
+      _out, err = capture_io { assert_empty Sparoid.send(:cached_public_ips) }
+      assert_match(/Failed to retrieve public IPs/, err)
+
+      stub_icanhazip(ipv4_body: "203.0.113.7\n")
+      assert_equal ["203.0.113.7"], Sparoid.send(:cached_public_ips).map(&:to_s)
+      assert_equal "203.0.113.7\n", File.read(path)
+    end
+  end
+
+  def test_successful_lookup_is_cached
+    with_cache_file do
+      stub_icanhazip(ipv4_body: "203.0.113.7\n")
+      assert_equal ["203.0.113.7"], Sparoid.send(:cached_public_ips).map(&:to_s)
+
+      stub_icanhazip(ipv4_body: "198.51.100.9\n")
+      assert_equal ["203.0.113.7"], Sparoid.send(:cached_public_ips).map(&:to_s)
+    end
+  end
+
+  def with_cache_file
+    Dir.mktmpdir do |dir|
+      path = File.join(dir, "public_ip")
+      Sparoid.stub_const(:SPAROID_CACHE_PATH, path) { yield path }
+    end
+  end
+
   def test_instance_retries_and_recovers_instead_of_pinning_empty
     instance = Sparoid::Instance.new
 
