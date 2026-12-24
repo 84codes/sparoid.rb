@@ -1,6 +1,7 @@
 ## [Unreleased]
 
 - Require `io/nonblock` explicitly, ruby-head no longer loads it transitively
+- Don't cache a failed public IP lookup, it made every knock fail for the next 60 s
 
 ## [2.3.0] - 2026-10-13
 

@@ -163,6 +163,8 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   end
 
   def up_to_date_cache?
+    return false if File.empty?(SPAROID_CACHE_PATH)
+
     mtime = File.mtime(SPAROID_CACHE_PATH)
     (Time.now - mtime) <= 60 # cache is valid for 1 min
   rescue Errno::ENOENT
@@ -186,7 +188,10 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     File.open(SPAROID_CACHE_PATH, File::WRONLY | File::CREAT, 0o0644) do |f|
       f.flock(File::LOCK_EX)
       ips = public_ips
-      warn "Sparoid: Failed to retrieve public IPs" if ips.empty?
+      if ips.empty?
+        warn "Sparoid: Failed to retrieve public IPs"
+        return ips
+      end
       f.truncate(0)
       f.rewind
       ips.each do |ip|
