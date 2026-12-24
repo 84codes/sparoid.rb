@@ -52,13 +52,10 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   # Send an authorization packet
   def auth(key, hmac_key, host, port, open_for_ip: nil)
     addrs = resolve_ip_addresses(host, port)
-    ips = open_for_ip ? [string_to_ip(open_for_ip)] : knock_ips
+    ips = knock_ips(open_for_ip)
     errors = []
     successful_addrs = addrs.filter_map do |addr|
-      data = generate_messages(ips).map do |message|
-        prefix_hmac(hmac_key, encrypt(key, message))
-      end
-      sendmsg(addr, data)
+      sendmsg(addr, generate_packets(key, hmac_key, ips))
       addr
     rescue SystemCallError => e
       errors << "#{addr.ip_address}: #{e.message}"
@@ -123,7 +120,9 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   private
 
-  def knock_ips
+  def knock_ips(open_for_ip)
+    return [string_to_ip(open_for_ip)] if open_for_ip
+
     ips = cached_public_ips
     native_ipv6 = public_ipv6_by_udp
     if native_ipv6
@@ -133,6 +132,10 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     raise PublicIPError, "Sparoid could not resolve a public IP to knock from" if ips.empty?
 
     ips
+  end
+
+  def generate_packets(key, hmac_key, ips)
+    generate_messages(ips).map { |message| prefix_hmac(hmac_key, encrypt(key, message)) }
   end
 
   def generate_messages(ips)
