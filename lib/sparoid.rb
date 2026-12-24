@@ -317,8 +317,6 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     end
 
     def cached_public_ips
-      return @public_ips if fresh_public_ips?
-
       @resolve_mutex.synchronize do
         refresh_public_ips unless fresh_public_ips?
         @public_ips
