@@ -4,6 +4,7 @@ require "test_helper"
 
 class IPRefreshIntervalTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   def setup
+    WebMock.reset_executed_requests!
     Sparoid.ip_services = ["https://a.example"]
     answer("203.0.113.1")
   end
@@ -30,9 +31,10 @@ class IPRefreshIntervalTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
   end
 
   def test_file_cache_is_not_used_with_interval_zero
-    with_cache_file do
+    with_cache_file do |path|
       Sparoid.ip_refresh_interval = 0
       assert_equal ["203.0.113.1"], cached(Sparoid)
+      refute_path_exists path
       answer("203.0.113.2")
       assert_equal ["203.0.113.2"], cached(Sparoid)
     end
@@ -76,6 +78,22 @@ class IPRefreshIntervalTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
     assert_equal ["203.0.113.1"], cached(own)
   end
 
+  def test_instance_does_not_cache_with_interval_zero
+    instance = instance_with_clock(ip_refresh_interval: 0)
+    assert_equal ["203.0.113.1"], cached(instance)
+    answer("203.0.113.2")
+    assert_equal ["203.0.113.2"], cached(instance)
+  end
+
+  def test_invalid_env_interval_is_rejected_before_the_lookup
+    ENV["SPAROID_IP_REFRESH_INTERVAL"] = "abc"
+    [Sparoid, Sparoid::Instance.new].each do |sparoid|
+      error = assert_raises(ArgumentError) { cached(sparoid) }
+      assert_equal 'Invalid IP refresh interval "abc"', error.message
+    end
+    assert_not_requested :get, "https://a.example/"
+  end
+
   def test_instance_keeps_the_ip_when_a_refresh_fails
     instance = instance_with_clock(ip_refresh_interval: 30)
     cached(instance)
@@ -98,7 +116,7 @@ class IPRefreshIntervalTest < Minitest::Test # rubocop:disable Metrics/ClassLeng
   end
 
   def test_invalid_intervals_are_rejected
-    ["", "abc", -1].each do |seconds|
+    ["", "abc", -1, Float::NAN].each do |seconds|
       assert_raises(ArgumentError) { Sparoid.ip_refresh_interval = seconds }
       assert_raises(ArgumentError) { Sparoid::Instance.new(ip_refresh_interval: seconds) }
     end
