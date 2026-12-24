@@ -1,3 +1,7 @@
+## [Unreleased]
+
+- Require `io/nonblock` explicitly, ruby-head no longer loads it transitively
+
 ## [2.3.0] - 2026-10-13
 
 - Add Sparoid::Instance#reset_public_ips to drop cached public IPs so the next knock resolves them again (#27)
