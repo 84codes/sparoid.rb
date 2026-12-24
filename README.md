@@ -59,7 +59,7 @@ Sparoid::Instance.new(ip_services: ["https://icanhazip.com"]) # for this instanc
 
 ### Public IP refresh interval
 
-A looked up public IP is reused for a number of seconds before it's looked up again, `0` looks it up for every knock.
+A looked up public IP is reused for a number of seconds before it's looked up again, `0` disables the cache and looks it up for every knock.
 
 | | Default | Cached in |
 | --- | --- | --- |
