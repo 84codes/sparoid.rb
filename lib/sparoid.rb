@@ -151,19 +151,15 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   end
 
   def cached_public_ips
-    if up_to_date_cache?
-      read_cache
-    else
-      write_cache
-    end
+    up_to_date_cache? ? read_cache : refresh_cache
   rescue StandardError => e
     warn "Sparoid: #{e.inspect}"
     public_ips
   end
 
   def up_to_date_cache?
-    mtime = File.mtime(SPAROID_CACHE_PATH)
-    (Time.now - mtime) <= 60 # cache is valid for 1 min
+    stat = File.stat(SPAROID_CACHE_PATH)
+    stat.size.positive? && (Time.now - stat.mtime) <= 60 # cache is valid for 1 min
   rescue Errno::ENOENT
     false
   end
@@ -171,28 +167,39 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   def read_cache
     File.open(SPAROID_CACHE_PATH, "r") do |f|
       f.flock(File::LOCK_SH)
-      f.readlines(chomp: true).map do |line|
-        string_to_ip(line)
-      end
+      parse_cache(f)
     end
   rescue ArgumentError => e
-    return write_cache if /cannot interpret as IPv4 address/.match?(e.message)
+    return refresh_cache if /cannot interpret as IPv4 address/.match?(e.message)
 
     raise e
   end
 
-  def write_cache
-    File.open(SPAROID_CACHE_PATH, File::WRONLY | File::CREAT, 0o0644) do |f|
+  # Look up the public IPs and cache them, one process at a time. Processes
+  # that waited for the lock use what the first one cached, and a failed
+  # lookup keeps the previous IPs, so one failure doesn't fail every knock
+  # until the cache expires.
+  def refresh_cache
+    File.open(SPAROID_CACHE_PATH, File::RDWR | File::CREAT, 0o0644) do |f|
       f.flock(File::LOCK_EX)
+      return parse_cache(f) if up_to_date_cache?
+
       ips = public_ips
-      warn "Sparoid: Failed to retrieve public IPs" if ips.empty?
+      if ips.empty?
+        previous = parse_cache(f)
+        warn "Sparoid: Failed to retrieve public IPs#{", using the previous ones" if previous.any?}"
+        return previous
+      end
       f.truncate(0)
       f.rewind
-      ips.each do |ip|
-        f.puts ip.to_s
-      end
+      ips.each { |ip| f.puts ip.to_s }
       ips
     end
+  end
+
+  def parse_cache(file)
+    file.rewind
+    file.readlines(chomp: true).reject(&:empty?).map { |line| string_to_ip(line) }
   end
 
   def public_ips(port = 80)

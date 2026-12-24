@@ -1,3 +1,7 @@
+## [Unreleased]
+
+- Keep the cached public IPs when a lookup fails, and look them up once when several processes find the cache expired
+
 ## [2.3.0] - 2026-10-13
 
 - Add Sparoid::Instance#reset_public_ips to drop cached public IPs so the next knock resolves them again (#27)

@@ -77,6 +77,41 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     cache_file.unlink
   end
 
+  def test_failed_lookup_keeps_the_previous_ips
+    with_cache_file("203.0.113.7\n", age: 120) do |path|
+      stub_request(:get, /icanhazip\.com/).to_return(status: 429)
+      _out, err = capture_io { assert_equal ["203.0.113.7"], Sparoid.send(:cached_public_ips).map(&:to_s) }
+      assert_match(/Failed to retrieve public IPs, using the previous ones/, err)
+      assert_equal "203.0.113.7\n", File.read(path), "a failed lookup must not empty the cache"
+    end
+  end
+
+  def test_refresh_uses_ips_another_process_just_cached
+    with_cache_file("203.0.113.7\n", age: 0) do
+      # WebMock fails the test if a lookup is made
+      assert_equal ["203.0.113.7"], Sparoid.send(:refresh_cache).map(&:to_s)
+    end
+  end
+
+  def test_empty_cache_file_is_looked_up_again
+    with_cache_file("", age: 0) do |path|
+      stub_icanhazip(ipv4_body: "198.51.100.9\n")
+      assert_equal ["198.51.100.9"], Sparoid.send(:cached_public_ips).map(&:to_s)
+      assert_equal "198.51.100.9\n", File.read(path)
+    end
+  end
+
+  def with_cache_file(content, age:)
+    cache_file = Tempfile.new
+    cache_file.write(content)
+    cache_file.close
+    time = Time.now - age
+    File.utime(time, time, cache_file.path)
+    Sparoid.stub_const(:SPAROID_CACHE_PATH, cache_file.path) { yield cache_file.path }
+  ensure
+    cache_file.unlink
+  end
+
   def test_it_resolves_public_ip_only_once_per_instance
     s = Sparoid::Instance.new
     call_count = 0
