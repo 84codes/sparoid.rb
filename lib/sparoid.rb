@@ -189,7 +189,8 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   def write_cache
     File.open(SPAROID_CACHE_PATH, File::RDWR | File::CREAT, 0o0644) do |f|
       f.flock(File::LOCK_EX)
-      return parse_cache(f) if up_to_date_cache? # refreshed by someone else while we waited for the lock
+      # another sparoid process may have refreshed the cache while we waited for the lock
+      return parse_cache(f) if up_to_date_cache?
 
       ips = public_ips
       if ips.empty?
