@@ -130,6 +130,16 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     end
   end
 
+  def test_auth_looks_up_the_public_ip_once_for_all_addrs
+    key = "0" * 64
+    lookups = [[Resolv::IPv4.create("203.0.113.7")]]
+    Sparoid.stub(:resolve_ip_addresses, [Addrinfo.udp("127.0.0.1", 1337), Addrinfo.udp("127.0.0.2", 1337)]) do
+      Sparoid.stub(:cached_public_ips, -> { lookups.shift }) do
+        Sparoid.stub(:sendmsg, nil) { assert_equal 2, Sparoid.auth(key, key, "example.invalid", 1337).size }
+      end
+    end
+  end
+
   def test_auth_returns_only_successful_addrs_on_partial_failure
     key = "0000000000000000000000000000000000000000000000000000000000000000"
     hmac_key = "0000000000000000000000000000000000000000000000000000000000000000"
@@ -197,13 +207,13 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
   end
 
   def test_generate_messages_ipv4
-    msgs = Sparoid.send(:generate_messages, "127.0.0.1")
+    msgs = Sparoid.send(:generate_messages, [Resolv::IPv4.create("127.0.0.1")])
     # version(4) + timestamp(8) + nonce(16) + ip(4) = 32
     assert_equal 32, msgs.first.bytesize
   end
 
   def test_generate_messages_ipv6
-    msgs = Sparoid.send(:generate_messages, "::1")
+    msgs = Sparoid.send(:generate_messages, [Resolv::IPv6.create("::1")])
     # version(4) + timestamp(8) + nonce(16) + ip(16) = 44
     assert_equal 44, msgs.first.bytesize
   end

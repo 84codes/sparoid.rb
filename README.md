@@ -57,7 +57,23 @@ Sparoid.ip_services = ["dns://resolver1.opendns.com/myip.opendns.com", "https://
 Sparoid::Instance.new(ip_services: ["https://icanhazip.com"]) # for this instance only
 ```
 
-The CLI and `Sparoid.auth` cache the IP for 60 seconds in `/tmp/.sparoid_public_ip` (`SPAROID_CACHE_PATH`), a changed service is not used until then.
+### Public IP refresh interval
+
+A looked up public IP is reused for a number of seconds before it's looked up again, `0` disables the cache and looks it up for every knock.
+
+| | Default | Cached in |
+| --- | --- | --- |
+| CLI and `Sparoid.auth` | 60 seconds | `/tmp/.sparoid_public_ip` (`SPAROID_CACHE_PATH`) |
+| `Sparoid::Instance` | never refreshed, call `reset_public_ips` to do it | memory |
+
+It's configured like the services: `--ip-refresh-interval=300`, `ip-refresh-interval = 300` in the config file, `SPAROID_IP_REFRESH_INTERVAL=300`, or in code:
+
+```ruby
+Sparoid.ip_refresh_interval = 300
+Sparoid::Instance.new(ip_refresh_interval: 300) # for this instance only
+```
+
+If a refresh fails, `Sparoid::Instance` keeps the previous IPv4 or IPv6 address until the next refresh. A cached IP is reused even if the services are changed.
 
 ## Development
 

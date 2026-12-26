@@ -13,6 +13,8 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   SPAROID_CACHE_PATH = ENV.fetch("SPAROID_CACHE_PATH", "/tmp/.sparoid_public_ip")
 
+  DEFAULT_IP_REFRESH_INTERVAL = 60
+
   GOOGLE_DNS_V6 = ["2001:4860:4860::8888", 53].freeze
 
   class << self
@@ -25,18 +27,35 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     def ip_services
       @ip_services || IPServices.parse(ENV["SPAROID_IP_SERVICES"] || IPServices::DEFAULT)
     end
+
+    # Seconds to reuse a looked up public IP, 0 disables the cache and looks it up for every knock.
+    # nil restores the default: SPAROID_IP_REFRESH_INTERVAL if set, otherwise
+    # DEFAULT_IP_REFRESH_INTERVAL for Sparoid.auth, and never refresh for Sparoid::Instance
+    def ip_refresh_interval=(seconds)
+      @ip_refresh_interval = parse_interval(seconds)
+    end
+
+    def ip_refresh_interval
+      @ip_refresh_interval || parse_interval(ENV.fetch("SPAROID_IP_REFRESH_INTERVAL", nil))
+    end
+
+    def parse_interval(seconds)
+      return if seconds.nil?
+
+      interval = Float(seconds, exception: false)
+      raise ArgumentError, "Invalid IP refresh interval #{seconds.inspect}" unless interval && interval >= 0
+
+      interval
+    end
   end
 
   # Send an authorization packet
   def auth(key, hmac_key, host, port, open_for_ip: nil)
     addrs = resolve_ip_addresses(host, port)
+    ips = knock_ips(open_for_ip)
     errors = []
     successful_addrs = addrs.filter_map do |addr|
-      messages = generate_messages(open_for_ip)
-      data = messages.map do |message|
-        prefix_hmac(hmac_key, encrypt(key, message))
-      end
-      sendmsg(addr, data)
+      sendmsg(addr, generate_packets(key, hmac_key, ips))
       addr
     rescue SystemCallError => e
       errors << "#{addr.ip_address}: #{e.message}"
@@ -101,20 +120,26 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   private
 
-  def generate_messages(ip)
-    if ip
-      [message(string_to_ip(ip))]
-    else
-      ips = cached_public_ips
-      native_ipv6 = public_ipv6_by_udp
-      if native_ipv6
-        ips = ips.grep_v(Resolv::IPv6)
-        ips << Resolv::IPv6.create(native_ipv6)
-      end
-      raise PublicIPError, "Sparoid could not resolve a public IP to knock from" if ips.empty?
+  def knock_ips(open_for_ip)
+    return [string_to_ip(open_for_ip)] if open_for_ip
 
-      ips.map { |i| message(i) }
+    ips = cached_public_ips
+    native_ipv6 = public_ipv6_by_udp
+    if native_ipv6
+      ips = ips.grep_v(Resolv::IPv6)
+      ips << Resolv::IPv6.create(native_ipv6)
     end
+    raise PublicIPError, "Sparoid could not resolve a public IP to knock from" if ips.empty?
+
+    ips
+  end
+
+  def generate_packets(key, hmac_key, ips)
+    generate_messages(ips).map { |message| prefix_hmac(hmac_key, encrypt(key, message)) }
+  end
+
+  def generate_messages(ips)
+    ips.map { |ip| message(ip) }
   end
 
   def sendmsg(addr, data)
@@ -159,6 +184,16 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   end
 
   def cached_public_ips
+    return public_ips if file_refresh_interval.zero?
+
+    public_ips_from_file
+  end
+
+  def file_refresh_interval
+    Sparoid.ip_refresh_interval || DEFAULT_IP_REFRESH_INTERVAL
+  end
+
+  def public_ips_from_file
     if up_to_date_cache?
       read_cache
     else
@@ -173,7 +208,7 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     return false if File.empty?(SPAROID_CACHE_PATH)
 
     mtime = File.mtime(SPAROID_CACHE_PATH)
-    (Time.now - mtime) <= 60 # cache is valid for 1 min
+    (0...file_refresh_interval).cover?(Time.now - mtime)
   rescue Errno::ENOENT
     false
   end
@@ -287,29 +322,23 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
   class PublicIPError < Error; end
 
-  # Instance of SPAroid that resolves its public IP once and reuses it
+  # Instance of SPAroid that keeps its public IP in memory, by default until reset_public_ips
   class Instance
     include Sparoid
 
-    def initialize(ip_services: nil)
+    def initialize(ip_services: nil, ip_refresh_interval: nil)
       @ip_services = ip_services && IPServices.parse(ip_services)
+      @ip_refresh_interval = Sparoid.parse_interval(ip_refresh_interval)
       @resolve_mutex = Mutex.new
       @public_ips = []
     end
 
     def cached_public_ips
-      return @public_ips if @public_ips.any?
+      return public_ips if ip_refresh_interval&.zero?
 
       @resolve_mutex.synchronize do
-        return @public_ips if @public_ips.any?
-
-        ips = public_ips
-        if ips.empty?
-          warn "Sparoid: Failed to retrieve public IPs"
-        else
-          @public_ips = ips
-        end
-        ips
+        refresh_public_ips unless fresh_public_ips?
+        @public_ips
       end
     end
 
@@ -323,6 +352,30 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
 
     def ip_services
       @ip_services || super
+    end
+
+    def ip_refresh_interval
+      @ip_refresh_interval || Sparoid.ip_refresh_interval
+    end
+
+    def fresh_public_ips?
+      return false if @public_ips.empty?
+
+      interval = ip_refresh_interval
+      interval.nil? || monotonic_time - @refreshed_at < interval
+    end
+
+    # Keeps the previous IPv4 or IPv6 address if the lookup of it fails, it's most
+    # likely still correct, and doesn't try again until the next refresh
+    def refresh_public_ips
+      ips = public_ips
+      warn "Sparoid: Failed to retrieve public IPs" if ips.empty?
+      @refreshed_at = monotonic_time
+      @public_ips = (@public_ips + ips).to_h { |ip| [ip.class, ip] }.values
+    end
+
+    def monotonic_time
+      Process.clock_gettime(Process::CLOCK_MONOTONIC)
     end
   end
 end
