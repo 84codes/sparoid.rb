@@ -89,6 +89,12 @@ class IPServicesTest < Minitest::Test
     end
   end
 
+  def test_configured_services_can_be_extended
+    Sparoid.ip_services = "https://a.example"
+    Sparoid.ip_services = ["dns://b.example/myip.example", *Sparoid.ip_services]
+    assert_equal [Sparoid::IPServices::DNSService, Sparoid::IPServices::HTTPService], Sparoid.ip_services.map(&:class)
+  end
+
   def test_configuration_precedence # rubocop:disable Metrics/AbcSize
     %w[default env module instance].each_with_index do |name, i|
       stub_request(:get, "https://#{name}.example/").to_return(body: "203.0.113.#{i}")
