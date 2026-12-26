@@ -16,13 +16,12 @@ module Sparoid
   module IPServices
     DEFAULT = %w[https://icanhazip.com https://checkip.amazonaws.com https://api64.ipify.org].freeze
 
-    # Takes a list of URIs, or a string of comma separated URIs
-    def self.parse(uris)
-      uris = uris.split(",") if uris.is_a?(String)
-      uris = uris.map(&:strip).reject(&:empty?)
-      raise ArgumentError, "No public IP services given" if uris.empty?
+    # Takes a list of URIs or already parsed services, or a string of comma separated URIs
+    def self.parse(services)
+      services = services.split(",").map(&:strip).reject(&:empty?) if services.is_a?(String)
+      raise ArgumentError, "No public IP services given" if services.empty?
 
-      uris.map { |uri| build(uri) }
+      services.map { |service| service.respond_to?(:lookup) ? service : build(service) }
     end
 
     def self.build(uri)
@@ -60,6 +59,7 @@ module Sparoid
         http.local_host = ANY_ADDRESS.fetch(family) # only connect over this address family
         http.open_timeout = 3
         http.read_timeout = 5
+        http.max_retries = 0 # the next service is tried instead
         http
       end
     end
