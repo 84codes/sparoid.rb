@@ -1,6 +1,6 @@
-## [Unreleased]
+## [2.3.1] - 2026-12-28
 
-- Require `io/nonblock` explicitly, ruby-head no longer loads it transitively
+- Require `io/nonblock` explicitly, the openssl gem no longer loads it since 4.1 (#31)
 
 ## [2.3.0] - 2026-10-13
 
