@@ -12,17 +12,18 @@ module Sparoid
       port = 8484
       tcp_port = 22
       config_path = "~/.sparoid.ini"
+      ip_services = nil
 
       case subcommand
       when "keygen"
         Sparoid.keygen
       when "send"
         parse_send_options!(args, binding)
-        key, hmac_key = read_keys(config_path)
+        key, hmac_key = load_config(config_path, ip_services)
         Sparoid.auth(key, hmac_key, host, port)
       when "connect"
         parse_connect_options!(args, binding)
-        key, hmac_key = read_keys(config_path)
+        key, hmac_key = load_config(config_path, ip_services)
         ips = Sparoid.auth(key, hmac_key, host, port)
         Sparoid.fdpass(ips, tcp_port)
       when "--version"
@@ -45,6 +46,9 @@ module Sparoid
         p.on("-h HOST", "--host=HOST", "Host to send to") { |v| ctx.local_variable_set(:host, v) }
         p.on("-p PORT", "--port=PORT", "UDP port (default: 8484)") { |v| ctx.local_variable_set(:port, v.to_i) }
         p.on("-c PATH", "--config=PATH", "Path to config file") { |v| ctx.local_variable_set(:config_path, v) }
+        p.on("--ip-services=URIS", "Public IP lookup services, comma separated http://, https:// or dns:// URIs") do |v|
+          ctx.local_variable_set(:ip_services, v)
+        end
         yield p if block_given?
       end.parse!(args)
     end
@@ -55,8 +59,11 @@ module Sparoid
       end
     end
 
-    def self.read_keys(config_path)
-      parse_ini(config_path).values_at("key", "hmac-key")
+    # Applies the IP services, returns the keys
+    def self.load_config(config_path, ip_services)
+      config = parse_ini(config_path)
+      Sparoid.ip_services = ip_services || config["ip-services"]
+      config.values_at("key", "hmac-key")
     end
 
     def self.parse_ini(path)
@@ -68,6 +75,6 @@ module Sparoid
       }
     end
 
-    private_class_method :parse_send_options!, :parse_connect_options!, :read_keys, :parse_ini
+    private_class_method :parse_send_options!, :parse_connect_options!, :load_config, :parse_ini
   end
 end
