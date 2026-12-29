@@ -3,6 +3,7 @@
 require "tempfile"
 require "fileutils"
 ENV["SPAROID_CACHE_PATH"] ||= Tempfile.new("sparoid_cache").path
+ENV.delete("SPAROID_IP_SERVICES")
 
 $LOAD_PATH.unshift File.expand_path("../lib", __dir__)
 require "sparoid"
