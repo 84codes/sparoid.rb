@@ -163,6 +163,8 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   end
 
   def up_to_date_cache?
+    return false if File.empty?(SPAROID_CACHE_PATH)
+
     mtime = File.mtime(SPAROID_CACHE_PATH)
     (Time.now - mtime) <= 60 # cache is valid for 1 min
   rescue Errno::ENOENT
@@ -172,9 +174,7 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   def read_cache
     File.open(SPAROID_CACHE_PATH, "r") do |f|
       f.flock(File::LOCK_SH)
-      f.readlines(chomp: true).map do |line|
-        string_to_ip(line)
-      end
+      parse_cache(f)
     end
   rescue ArgumentError => e
     return write_cache if /cannot interpret as IPv4 address/.match?(e.message)
@@ -182,11 +182,21 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     raise e
   end
 
+  def parse_cache(file)
+    file.readlines(chomp: true).map { |line| string_to_ip(line) }
+  end
+
   def write_cache
-    File.open(SPAROID_CACHE_PATH, File::WRONLY | File::CREAT, 0o0644) do |f|
+    File.open(SPAROID_CACHE_PATH, File::RDWR | File::CREAT, 0o0644) do |f|
       f.flock(File::LOCK_EX)
+      # another sparoid process may have refreshed the cache while we waited for the lock
+      return parse_cache(f) if up_to_date_cache?
+
       ips = public_ips
-      warn "Sparoid: Failed to retrieve public IPs" if ips.empty?
+      if ips.empty?
+        warn "Sparoid: Failed to retrieve public IPs"
+        return ips
+      end
       f.truncate(0)
       f.rewind
       ips.each do |ip|

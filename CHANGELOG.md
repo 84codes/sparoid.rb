@@ -1,3 +1,7 @@
+## [Unreleased]
+
+- Don't cache a failed public IP lookup, it made every knock fail for the next 60 s
+
 ## [2.3.1] - 2026-12-28
 
 - Require `io/nonblock` explicitly, the openssl gem no longer loads it since 4.1 (#31)
