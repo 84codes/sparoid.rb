@@ -332,4 +332,19 @@ class SparoidTest < Minitest::Test # rubocop:disable Metrics/ClassLength
     assert closed, "socket should be closed after synchronous connect failure"
     assert_match(/Sparoid: skip 127\.0\.0\.1/, err)
   end
+  def test_test_mode_records_packets_without_sending
+    key = "0000000000000000000000000000000000000000000000000000000000000000"
+    hmac_key = "0000000000000000000000000000000000000000000000000000000000000000"
+    Sparoid.test_mode = true
+    Sparoid.clear_test_packets
+    result = Sparoid.auth(key, hmac_key, "127.0.0.1", 1337, open_for_ip: "127.0.0.1")
+
+    assert_equal ["127.0.0.1"], result.map(&:ip_address)
+    assert_equal 1, Sparoid.test_packets.size
+    assert_equal 96, Sparoid.test_packets.first.last.first.bytesize
+  ensure
+    Sparoid.test_mode = false
+    Sparoid.clear_test_packets
+  end
+
 end

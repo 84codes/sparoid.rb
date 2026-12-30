@@ -11,6 +11,19 @@ require "net/http"
 module Sparoid # rubocop:disable Metrics/ModuleLength
   extend self
 
+  class << self
+    attr_accessor :test_mode
+
+    # Packets that would have been sent while test_mode is enabled.
+    def test_packets
+      @test_packets ||= []
+    end
+
+    def clear_test_packets
+      @test_packets = []
+    end
+  end
+
   SPAROID_CACHE_PATH = ENV.fetch("SPAROID_CACHE_PATH", "/tmp/.sparoid_public_ip")
 
   URLS = [
@@ -41,7 +54,7 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
     # wait some time for the server to actually open the port
     # if we don't wait the next SYN package will be dropped
     # and it have to be redelivered, adding 1 second delay
-    sleep 0.02
+    sleep 0.02 unless Sparoid.test_mode
 
     successful_addrs
   end
@@ -111,6 +124,11 @@ module Sparoid # rubocop:disable Metrics/ModuleLength
   end
 
   def sendmsg(addr, data)
+    if Sparoid.test_mode
+      Sparoid.test_packets << [addr, data]
+      return
+    end
+
     socket = UDPSocket.new(addr.afamily)
     socket.nonblock = false
     data.each do |packet|
